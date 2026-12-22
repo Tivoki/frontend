@@ -2,11 +2,14 @@
 
 import {
   useInfiniteQuery,
-  type QueryClient,
+  useQueryClient,
   type InfiniteData,
+  type QueryClient,
 } from '@tanstack/react-query';
 import { HTTPError } from 'ky';
+import { useEffect } from 'react';
 import { apiClient } from '~/shared/api';
+import { createCoalescedFlight } from '../lib/coalesced-flight';
 import { mergeBySeq } from '../lib/history-merge';
 import { conversationKeys } from '../model/keys';
 import type { HistoryPage } from '../model/types';
@@ -18,8 +21,9 @@ type HistoryData = InfiniteData<HistoryPage, number | null>;
  * further pages go back with `beforeSeq`. Newer messages from realtime are
  * merged into page 0 by `catchUpHistory` — the whole history is never refetched.
  */
-export const useHistory = (workspaceId: string | null, id: string | undefined) =>
-  useInfiniteQuery({
+export const useHistory = (workspaceId: string | null, id: string | undefined) => {
+  const queryClient = useQueryClient();
+  const query = useInfiniteQuery({
     queryKey: conversationKeys.history(workspaceId ?? '', id ?? ''),
     queryFn: ({ pageParam, signal }) =>
       apiClient
@@ -44,7 +48,18 @@ export const useHistory = (workspaceId: string | null, id: string | undefined) =
     refetchOnWindowFocus: false,
   });
 
-const catchUps = new Map<string, Promise<void>>();
+  const loaded = query.data !== undefined;
+  useEffect(() => {
+    // Also runs after the initial GET: a hint arriving while it was in flight
+    // must not be discarded, and cached histories must catch up on selection.
+    if (workspaceId && id && loaded) {
+      void catchUpHistory(queryClient, workspaceId, id).catch(() => undefined);
+    }
+  }, [queryClient, workspaceId, id, loaded]);
+  return query;
+};
+
+const catchUps = new WeakMap<QueryClient, ReturnType<typeof createCoalescedFlight>>();
 
 /**
  * Single-flight delta fetch: `afterSeq` from the newest loaded message,
@@ -58,10 +73,12 @@ export function catchUpHistory(
 ): Promise<void> {
   const key = conversationKeys.history(workspaceId, id);
   const flightKey = JSON.stringify(key);
-  const running = catchUps.get(flightKey);
-  if (running) return running.then(() => catchUpHistory(queryClient, workspaceId, id));
-
-  const run = (async () => {
+  let sync = catchUps.get(queryClient);
+  if (!sync) {
+    sync = createCoalescedFlight();
+    catchUps.set(queryClient, sync);
+  }
+  return sync(flightKey, async () => {
     for (let guard = 0; guard < 50; guard++) {
       const data = queryClient.getQueryData<HistoryData>(key);
       if (!data) return; // not loaded yet: the initial fetch brings the latest
@@ -84,7 +101,7 @@ export function catchUpHistory(
             {
               ...latest,
               items,
-              newestSeq: items.at(-1)?.seq ?? latest.newestSeq,
+              newestSeq: Math.max(latest.newestSeq ?? 0, delta.newestSeq ?? 0),
               hasNewer: delta.hasNewer,
               conversationRevision: delta.conversationRevision,
             },
@@ -94,7 +111,5 @@ export function catchUpHistory(
       });
       if (!delta.hasNewer) return;
     }
-  })().finally(() => catchUps.delete(flightKey));
-  catchUps.set(flightKey, run);
-  return run;
+  });
 }

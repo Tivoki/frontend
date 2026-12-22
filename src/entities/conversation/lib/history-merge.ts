@@ -16,6 +16,7 @@ export function mergeBySeq<T extends SeqMessage>(current: T[], incoming: T[]): T
 }
 
 export interface PendingReply {
+  escalationId: string;
   clientMessageId: string;
   content: string;
   status: 'sending' | 'failed';

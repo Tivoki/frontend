@@ -2,8 +2,10 @@
 
 import { ArrowLeft01Icon, InformationCircleIcon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { useCallback, useMemo } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  catchUpHistory,
   CHANNEL_LABELS,
   ConversationBadgePill,
   isUnavailableError,
@@ -59,6 +61,17 @@ export const ConversationThread = ({
   onBack,
   onInfo,
 }: ConversationThreadProps) => {
+  const queryClient = useQueryClient();
+  const [seen, setSeen] = useState({ id: conversationId, seq: 0 });
+  const onSeenVisitor = useCallback(
+    (seq: number) => {
+      setSeen((previous) => ({
+        id: conversationId,
+        seq: Math.max(previous.id === conversationId ? previous.seq : 0, seq),
+      }));
+    },
+    [conversationId],
+  );
   const detail = useConversation(workspaceId, conversationId);
   const history = useHistory(workspaceId, conversationId);
   const messages = useMemo<HistoryMessage[]>(
@@ -71,14 +84,15 @@ export const ConversationThread = ({
   );
   const { fetchNextPage } = history;
   const loadOlder = useCallback(() => void fetchNextPage(), [fetchNextPage]);
-  const lastSeenVisitorSeq = useMemo(
-    () =>
-      messages.reduce(
-        (max, message) => (message.role === 'VISITOR' ? Math.max(max, message.seq) : max),
-        0,
-      ),
-    [messages],
-  );
+  const lastSeenVisitorSeq = seen.id === conversationId ? seen.seq : 0;
+  const latestSeq = detail.data?.latestSeq;
+  useEffect(() => {
+    if (workspaceId && conversationId && latestSeq !== undefined) {
+      void catchUpHistory(queryClient, workspaceId, conversationId).catch(
+        () => undefined,
+      );
+    }
+  }, [queryClient, workspaceId, conversationId, latestSeq]);
 
   if (!conversationId || !workspaceId) {
     return (
@@ -137,7 +151,7 @@ export const ConversationThread = ({
             variant="ghost"
             size="icon"
             onClick={onBack}
-            className="text-muted-foreground shrink-0 md:hidden"
+            className="text-muted-foreground shrink-0"
             aria-label="Back to conversations"
           >
             <HugeiconsIcon icon={ArrowLeft01Icon} strokeWidth={1.75} className="size-5" />
@@ -195,8 +209,19 @@ export const ConversationThread = ({
         </div>
       </div>
 
+      {history.isError && (
+        <div
+          role="alert"
+          className="text-destructive flex items-center justify-between gap-2 px-4 py-2 text-sm"
+        >
+          <span>Couldn’t load messages. Check your connection and try again.</span>
+          <Button size="sm" variant="outline" onClick={() => void history.refetch()}>
+            Retry messages
+          </Button>
+        </div>
+      )}
       <MessageList
-        key={conversation.id}
+        key={`history:${conversation.id}`}
         workspaceId={workspaceId}
         conversation={conversation}
         messages={messages}
@@ -205,10 +230,11 @@ export const ConversationThread = ({
         isFetchingOlder={history.isFetchingNextPage}
         onLoadOlder={loadOlder}
         customerInitial={initial}
+        onSeenVisitor={onSeenVisitor}
       />
 
       <ReplyComposer
-        key={conversation.id}
+        key={`composer:${conversation.id}`}
         workspaceId={workspaceId}
         conversationId={conversation.id}
         escalationId={conversation.activeEscalation?.id ?? null}

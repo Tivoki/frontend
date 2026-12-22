@@ -7,6 +7,8 @@ import { toRoute } from '../utils';
 interface Options {
   /** Use router.replace (default) instead of router.push — avoids polluting history */
   replace?: boolean;
+  /** Keep an in-page view in control of its own scroll position. */
+  scroll?: boolean;
 }
 
 export function useSearchParam(
@@ -26,7 +28,7 @@ export function useSearchParam(
   defaultValue?: string,
   options: Options = {},
 ) {
-  const { replace = true } = options;
+  const { replace = true, scroll = true } = options;
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -44,12 +46,12 @@ export function useSearchParam(
       const query = params.toString();
       const url = query ? `${pathname}?${query}` : pathname;
       if (replace) {
-        router.replace(toRoute(url));
+        router.replace(toRoute(url), { scroll });
       } else {
-        router.push(toRoute(url));
+        router.push(toRoute(url), { scroll });
       }
     },
-    [key, pathname, replace, router, searchParams],
+    [key, pathname, replace, scroll, router, searchParams],
   );
 
   return [value, setValue] as const;

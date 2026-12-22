@@ -18,7 +18,11 @@ const authorLabel = (message: HistoryMessage): string | null => {
 export const MessageBubble = ({ message, customerInitial }: MessageBubbleProps) => {
   if (message.role === 'SYSTEM') {
     return (
-      <p className="text-muted-foreground text-center text-xs [contain-intrinsic-size:auto_24px] [content-visibility:auto]">
+      <p
+        data-message-seq={message.seq}
+        data-message-role={message.role}
+        className="text-muted-foreground text-center text-xs [contain-intrinsic-size:auto_24px] [content-visibility:auto]"
+      >
         {message.content} · {formatMessageTime(message.createdAt)}
       </p>
     );
@@ -29,6 +33,8 @@ export const MessageBubble = ({ message, customerInitial }: MessageBubbleProps) 
 
   return (
     <div
+      data-message-seq={message.seq}
+      data-message-role={message.role}
       className={cn(
         'flex gap-2 [contain-intrinsic-size:auto_72px] [content-visibility:auto]',
         !isCustomer && 'flex-row-reverse',

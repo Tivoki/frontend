@@ -1,15 +1,20 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { HTTPError } from 'ky';
 import { toast } from 'sonner';
 import {
   catchUpHistory,
   conversationKeys,
+  mergeBySeq,
   putConversationDetail,
   resetInboxToFirstPage,
 } from '~/entities/conversation';
-import type { ConversationDetail, HistoryMessage } from '~/entities/conversation';
+import type {
+  ConversationDetail,
+  HistoryMessage,
+  HistoryPage,
+} from '~/entities/conversation';
 import { apiClient, getApiErrorCode, getApiErrorMessage } from '~/shared/api';
 import { getReplyState, updateReplyState } from './reply-store';
 
@@ -47,6 +52,25 @@ export const useSendReply = (workspaceId: string, conversationId: string) => {
         .json<SendResponse>(),
     onSuccess: async (response, input) => {
       putConversationDetail(queryClient, response.conversation);
+      queryClient.setQueryData<InfiniteData<HistoryPage, number | null>>(
+        conversationKeys.history(workspaceId, conversationId),
+        (current) => {
+          if (!current?.pages.length) return current;
+          const [latest, ...older] = current.pages;
+          return {
+            ...current,
+            pages: [
+              {
+                ...latest,
+                items: mergeBySeq(latest.items, [response.message]),
+                // Do not advance the catch-up cursor: messages between the old
+                // head and this acknowledgement still need to be fetched.
+              },
+              ...older,
+            ],
+          };
+        },
+      );
       await catchUpHistory(queryClient, workspaceId, conversationId).catch(
         () => undefined,
       );
@@ -85,12 +109,15 @@ export const useSendReply = (workspaceId: string, conversationId: string) => {
     const clientMessageId = crypto.randomUUID();
     updateReplyState(workspaceId, conversationId, (state) => ({
       draft: '',
-      pending: [...state.pending, { clientMessageId, content, status: 'sending' }],
+      pending: [
+        ...state.pending,
+        { clientMessageId, content, escalationId, status: 'sending' },
+      ],
     }));
     mutation.mutate({ clientMessageId, content, escalationId });
   };
 
-  const retry = (clientMessageId: string, escalationId: string) => {
+  const retry = (clientMessageId: string) => {
     const reply = getReplyState(workspaceId, conversationId).pending.find(
       (item) => item.clientMessageId === clientMessageId,
     );
@@ -103,7 +130,11 @@ export const useSendReply = (workspaceId: string, conversationId: string) => {
           : item,
       ),
     }));
-    mutation.mutate({ clientMessageId, content: reply.content, escalationId });
+    mutation.mutate({
+      clientMessageId,
+      content: reply.content,
+      escalationId: reply.escalationId,
+    });
   };
 
   /** Puts a failed reply back into the composer for editing. */

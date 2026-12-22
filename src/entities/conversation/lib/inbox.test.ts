@@ -41,8 +41,18 @@ test('merge dedupes by id and orders by seq', () => {
 
 test('a canonical message (SSE before HTTP) replaces its pending bubble', () => {
   const pending = [
-    { clientMessageId: 'x', content: 'hi', status: 'sending' as const },
-    { clientMessageId: 'y', content: 'yo', status: 'failed' as const },
+    {
+      escalationId: 'e1',
+      clientMessageId: 'x',
+      content: 'hi',
+      status: 'sending' as const,
+    },
+    {
+      escalationId: 'e1',
+      clientMessageId: 'y',
+      content: 'yo',
+      status: 'failed' as const,
+    },
   ];
   assert.deepEqual(
     visiblePending(pending, [{ clientMessageId: 'x' }, { clientMessageId: null }]).map(

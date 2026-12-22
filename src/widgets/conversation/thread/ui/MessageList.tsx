@@ -22,6 +22,7 @@ interface MessageListProps {
   isFetchingOlder: boolean;
   onLoadOlder: () => void;
   customerInitial: string;
+  onSeenVisitor: (seq: number) => void;
 }
 
 /**
@@ -39,6 +40,7 @@ export const MessageList = ({
   isFetchingOlder,
   onLoadOlder,
   customerInitial,
+  onSeenVisitor,
 }: MessageListProps) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
@@ -57,6 +59,19 @@ export const MessageList = ({
     atBottomRef.current = true;
     setHasUnseen(false);
   }, []);
+
+  // Responsive panels can acquire their final height after the first layout
+  // effect. Keep the bottom anchored as that viewport settles, unless the
+  // operator has explicitly scrolled up.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      if (atBottomRef.current) scrollToBottom();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [scrollToBottom]);
 
   // Older page prepended: restore the distance from the bottom.
   useLayoutEffect(() => {
@@ -90,23 +105,52 @@ export const MessageList = ({
     onLoadOlder();
   }, [topVisible, hasOlder, isFetchingOlder, oldestSeq, onLoadOlder]);
 
-  // Read receipt: only visible tab + newest messages on screen; coalesced.
-  const [readTick, setReadTick] = useState(0);
+  // Both receipts and resolve use messages actually visible in this viewport.
+  // Re-check at flush time; hidden layouts/tabs and a scroll away cancel the dwell.
   const { mutate: sendRead } = markRead;
   useEffect(() => {
-    if (newestSeq <= conversation.lastReadSeq) return;
-    if (!atBottomRef.current || document.visibilityState !== 'visible') return;
-    const timer = setTimeout(
-      () => sendRead({ id: conversation.id, lastReadSeq: newestSeq }),
-      READ_RECEIPT_DELAY_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [newestSeq, conversation.id, conversation.lastReadSeq, readTick, sendRead]);
-  useEffect(() => {
-    const onVisible = () => setReadTick((tick) => tick + 1);
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  }, []);
+    const el = scrollRef.current;
+    if (!el) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const flush = () => {
+      if (document.visibilityState !== 'visible' || !el.getClientRects().length) return;
+      const viewport = el.getBoundingClientRect();
+      if (viewport.height <= 0 || viewport.width <= 0) return;
+      let seq = 0;
+      let visitorSeq = 0;
+      for (const node of el.querySelectorAll<HTMLElement>('[data-message-seq]')) {
+        const rect = node.getBoundingClientRect();
+        if (
+          rect.bottom <= Math.max(viewport.top, 0) ||
+          rect.top >= Math.min(viewport.bottom, window.innerHeight)
+        )
+          continue;
+        const value = Number(node.dataset.messageSeq);
+        seq = Math.max(seq, value);
+        if (node.dataset.messageRole === 'VISITOR')
+          visitorSeq = Math.max(visitorSeq, value);
+      }
+      if (visitorSeq) onSeenVisitor(visitorSeq);
+      if (seq > conversation.lastReadSeq)
+        sendRead({ id: conversation.id, lastReadSeq: seq });
+    };
+    const schedule = () => {
+      clearTimeout(timer);
+      if (document.visibilityState === 'visible')
+        timer = setTimeout(flush, READ_RECEIPT_DELAY_MS);
+    };
+    el.addEventListener('scroll', schedule);
+    document.addEventListener('visibilitychange', schedule);
+    const observer = new ResizeObserver(schedule);
+    observer.observe(el);
+    schedule();
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+      el.removeEventListener('scroll', schedule);
+      document.removeEventListener('visibilitychange', schedule);
+    };
+  }, [messages, conversation.id, conversation.lastReadSeq, onSeenVisitor, sendRead]);
 
   const onScroll = () => {
     const el = scrollRef.current;
@@ -116,7 +160,6 @@ export const MessageList = ({
       atBottomRef.current = atBottom;
       if (atBottom) {
         setHasUnseen(false);
-        setReadTick((tick) => tick + 1);
       }
     }
   };

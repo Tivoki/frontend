@@ -37,11 +37,11 @@ export const PendingReplyBubble = ({
           {failed ? (
             <>
               <span>Not sent{reply.error ? `: ${reply.error}` : ''}</span>
-              {escalationId && (
+              {escalationId === reply.escalationId && (
                 <Button
                   size="xs"
                   variant="secondary"
-                  onClick={() => retry(reply.clientMessageId, escalationId)}
+                  onClick={() => retry(reply.clientMessageId)}
                 >
                   Retry
                 </Button>

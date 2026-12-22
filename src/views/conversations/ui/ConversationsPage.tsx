@@ -6,7 +6,7 @@ import { isCanonicalInboxTab, normalizeInboxTab } from '~/entities/conversation'
 import { useInboxRealtime } from '~/features/conversation-realtime';
 import { clearReplyStates } from '~/features/conversation-reply';
 import { useActiveWorkspaceId } from '~/features/switch-workspace';
-import { cn, useSearchParam } from '~/shared/lib';
+import { useMediaQuery, useSearchParam } from '~/shared/lib';
 import {
   ResizableHandle,
   ResizablePanel,
@@ -38,9 +38,12 @@ export const ConversationsPage = () => {
   const { open: isDesktopSidebarOpen } = useSidebar();
   const workspaceId = useActiveWorkspaceId();
 
-  const [selectedId, setSelectedId] = useSearchParam('id');
-  const [tab, setTab] = useSearchParam('tab');
+  const [selectedId, setSelectedId] = useSearchParam('id', undefined, { scroll: false });
+  const [tab, setTab] = useSearchParam('tab', undefined, { scroll: false });
   const [infoOpen, setInfoOpen] = useState(false);
+  const isDesktop = useMediaQuery(
+    isDesktopSidebarOpen ? '(min-width: 1024px)' : '(min-width: 768px)',
+  );
 
   // One stream per tab for the whole workspace, above both layouts.
   const realtimeStatus = useInboxRealtime(workspaceId, selectedId);
@@ -69,53 +72,36 @@ export const ConversationsPage = () => {
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
-      <div
-        className={cn(
-          'hidden min-h-0 flex-1 overflow-hidden',
-          isDesktopSidebarOpen ? 'lg:flex' : 'md:flex',
-        )}
-      >
-        <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-          <ResizablePanel
-            defaultSize="280px"
-            minSize="260px"
-            maxSize="400px"
-            className="flex flex-col"
-          >
-            {list}
-          </ResizablePanel>
-          <ResizableHandle withHandle />
-          <ResizablePanel minSize="380px" className="flex min-w-0 flex-col">
-            <ConversationThread
-              workspaceId={workspaceId}
-              conversationId={selectedId}
-              onBack={selectedId ? () => setSelectedId(undefined) : undefined}
-              onInfo={() => setInfoOpen(true)}
-            />
-          </ResizablePanel>
-        </ResizablePanelGroup>
-        <div className="hidden xl:flex xl:w-72 xl:flex-col">
-          <ConversationInfo workspaceId={workspaceId} conversationId={selectedId} />
-        </div>
-      </div>
-
-      {!selectedId && (
-        <div
-          className={cn(
-            'flex w-full flex-col',
-            isDesktopSidebarOpen ? 'lg:hidden' : 'md:hidden',
-          )}
-        >
-          {list}
+      {isDesktop && (
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
+            <ResizablePanel
+              defaultSize="280px"
+              minSize="260px"
+              maxSize="400px"
+              className="flex flex-col"
+            >
+              {list}
+            </ResizablePanel>
+            <ResizableHandle withHandle />
+            <ResizablePanel minSize="380px" className="flex min-w-0 flex-col">
+              <ConversationThread
+                workspaceId={workspaceId}
+                conversationId={selectedId}
+                onBack={selectedId ? () => setSelectedId(undefined) : undefined}
+                onInfo={() => setInfoOpen(true)}
+              />
+            </ResizablePanel>
+          </ResizablePanelGroup>
+          <div className="hidden xl:flex xl:w-72 xl:flex-col">
+            <ConversationInfo workspaceId={workspaceId} conversationId={selectedId} />
+          </div>
         </div>
       )}
-      {selectedId && (
-        <div
-          className={cn(
-            'flex min-w-0 flex-1 flex-col',
-            isDesktopSidebarOpen ? 'lg:hidden' : 'md:hidden',
-          )}
-        >
+
+      {!isDesktop && !selectedId && <div className="flex w-full flex-col">{list}</div>}
+      {!isDesktop && selectedId && (
+        <div className="flex min-w-0 flex-1 flex-col">
           <ConversationThread
             workspaceId={workspaceId}
             conversationId={selectedId}

@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import type { ConversationDetail } from '~/entities/conversation';
 import {
   AlertDialog,
@@ -31,11 +32,38 @@ export const ResolveButton = ({
 }: ResolveButtonProps) => {
   const action = useConversationAction(conversation.workspaceId, conversation.id);
   const escalation = conversation.activeEscalation;
+  const [snapshot, setSnapshot] = useState<{
+    revision: number;
+    seq: number;
+    escalationId: string;
+  } | null>(null);
+  const unread = lastSeenVisitorSeq < conversation.lastVisitorSeq;
+  const changed =
+    !snapshot ||
+    snapshot.revision !== conversation.revision ||
+    snapshot.escalationId !== escalation?.id;
   if (!escalation || !conversation.capabilities.canResolve) return null;
   return (
-    <AlertDialog>
+    <AlertDialog
+      onOpenChange={(open) =>
+        setSnapshot(
+          open && escalation
+            ? {
+                revision: conversation.revision,
+                seq: lastSeenVisitorSeq,
+                escalationId: escalation.id,
+              }
+            : null,
+        )
+      }
+    >
       <AlertDialogTrigger asChild>
-        <Button size="sm" variant="outline" disabled={action.isPending}>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={action.isPending || unread}
+          title={unread ? 'Read the latest visitor message before resolving' : undefined}
+        >
           Resolve
         </Button>
       </AlertDialogTrigger>
@@ -49,15 +77,22 @@ export const ResolveButton = ({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
+          {changed && (
+            <p className="text-destructive text-sm">
+              Conversation changed. Cancel and review the latest messages.
+            </p>
+          )}
           <AlertDialogAction
+            disabled={changed || action.isPending}
             onClick={() =>
+              snapshot &&
               action.mutate({
                 action: {
                   type: 'RESOLVE',
-                  escalationId: escalation.id,
-                  lastSeenVisitorSeq,
+                  escalationId: snapshot.escalationId,
+                  lastSeenVisitorSeq: snapshot.seq,
                 },
-                expectedRevision: conversation.revision,
+                expectedRevision: snapshot.revision,
               })
             }
           >
